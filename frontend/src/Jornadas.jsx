@@ -22,6 +22,11 @@ const RECARGO_TRANSFERENCIA = 1000;
 const CLAVE_RESUMEN = "jornadaResumenOculto";
 const inputCls = "w-full rounded-lg border border-slate-300 px-3 py-2";
 
+// Grilla de turnos: de 08:00 a 21:00, cada 15 minutos
+const HORA_INICIO = 8 * 60;
+const HORA_FIN = 21 * 60;
+const PASO = 15;
+
 const pesos = (n) =>
   Number(n).toLocaleString("es-AR", { style: "currency", currency: "ARS", maximumFractionDigits: 0 });
 const hoy = () => new Date().toLocaleDateString("en-CA");
@@ -34,6 +39,16 @@ const fechaLarga = (f) =>
     month: "long",
     year: "numeric",
   });
+
+const aMinutos = (iso) => Number(iso.slice(11, 13)) * 60 + Number(iso.slice(14, 16));
+const redondeoSlot = (min) => Math.floor(min / PASO) * PASO;
+const etiquetaMin = (min) =>
+  `${String(Math.floor(min / 60)).padStart(2, "0")}:${String(min % 60).padStart(2, "0")}`;
+const slotsDelDia = () => {
+  const out = [];
+  for (let m = HORA_INICIO; m <= HORA_FIN; m += PASO) out.push(m);
+  return out;
+};
 
 const ATENCION_VACIA = {
   tipo: "registrada",
@@ -193,7 +208,7 @@ export default function Jornadas() {
   );
 }
 
-// ---------- Pop-up: asignar combos, forma de pago y estado ----------
+// ---------- Pop-up: asignar servicios, forma de pago y estado ----------
 
 function TratamientosModal({ atencion, combos, cargando, onGuardar, onCerrar }) {
   const [ids, setIds] = useState(atencion.tratamientos.map((t) => t.servicio_id));
@@ -658,101 +673,13 @@ function JornadaDetalle({ id, onVolver }) {
   );
 
   const turnos = (
-    <section className="space-y-2 rounded-xl bg-white p-5 shadow-sm">
-      <h2 className="text-lg font-semibold text-slate-800">Turnos</h2>
-      {j.atenciones.length === 0 && (
-        <p className="text-sm text-slate-500">Todavía no hay turnos cargados.</p>
-      )}
-
-      {j.atenciones.length > 0 && (
-        <div className="overflow-x-auto">
-          <table className="w-full min-w-[640px] text-sm">
-            <thead className="text-left text-xs text-slate-500">
-              <tr>
-                <th className="py-2 font-medium">Hora</th>
-                <th className="font-medium">Clienta</th>
-                <th className="font-medium">Tratamiento</th>
-                <th className="font-medium">Pago</th>
-                <th className="text-right font-medium">Total</th>
-                <th className="text-right font-medium">Acciones</th>
-              </tr>
-            </thead>
-            <tbody>
-              {j.atenciones.map((a) => {
-                const pagada = a.estado_pago === "pagado";
-                return (
-                  <tr key={a.id} className="border-t border-slate-100">
-                    <td className="py-2 font-medium text-slate-800">{hora(a.hora)}</td>
-                    <td className="text-slate-800">
-                      {a.nombre}
-                      {a.observaciones && (
-                        <p className="text-xs text-slate-500">{a.observaciones}</p>
-                      )}
-                    </td>
-                    <td className="text-slate-600">
-                      {a.tratamientos.length > 0 ? (
-                        a.tratamientos.map((t) => t.nombre).join(", ")
-                      ) : (
-                        <span className="text-slate-400">Sin asignar</span>
-                      )}
-                    </td>
-                    <td>
-                      <span
-                        className={`rounded px-2 py-0.5 text-xs ${
-                          pagada
-                            ? "bg-green-100 text-green-800"
-                            : "bg-amber-100 text-amber-800"
-                        }`}
-                      >
-                        {pagada
-                          ? `Pagado · ${formaLabel(a.forma_pago)}`
-                          : a.forma_pago
-                            ? `Pendiente · ${formaLabel(a.forma_pago)}`
-                            : "Pendiente"}
-                      </span>
-                    </td>
-                    <td className="text-right font-semibold text-slate-800">
-                      {pesos(a.monto)}
-                      {Number(a.recargo) > 0 && (
-                        <p className="text-xs font-normal text-slate-500">
-                          incluye {pesos(a.recargo)} de transferencia
-                        </p>
-                      )}
-                    </td>
-                    <td className="text-right">
-                      {!cerrada && (
-                        <div className="flex justify-end gap-1">
-                          <button
-                            onClick={() => setAsignando(a)}
-                            className="rounded px-2 py-1 text-xs font-medium text-azul hover:bg-azul/10"
-                          >
-                            {a.tratamientos.length > 0 ? "Cambiar" : "Asignar tratamiento"}
-                          </button>
-                          <button
-                            onClick={() => quitarAtencion(a)}
-                            className="rounded px-2 py-1 text-xs text-red-700 hover:bg-red-50"
-                          >
-                            Eliminar
-                          </button>
-                        </div>
-                      )}
-                    </td>
-                  </tr>
-                );
-              })}
-            </tbody>
-          </table>
-        </div>
-      )}
-    </section>
-  );
-
-  // Antes de iniciar: formularios arriba y turnos abajo. Después de iniciar: turnos arriba.
-  const formularios = (
-    <div className="grid gap-4 md:grid-cols-2">
-      {!cerrada && formNuevo}
-      {gastos}
-    </div>
+    <TurnosGrilla
+      atenciones={j.atenciones}
+      cerrada={cerrada}
+      onAgendar={(h) => setAt((f) => ({ ...f, hora: h }))}
+      onAsignar={(a) => setAsignando(a)}
+      onEliminar={quitarAtencion}
+    />
   );
 
   return (
@@ -819,17 +746,149 @@ function JornadaDetalle({ id, onVolver }) {
 
       {!resumenOculto && resumen}
 
-      {enCurso || cerrada ? (
-        <>
-          {turnos}
-          {formularios}
-        </>
-      ) : (
-        <>
-          {formularios}
-          {turnos}
-        </>
+      {/* Nueva atención y gastos: uno al lado del otro en PC, apilados en mobile */}
+      {!cerrada && (
+        <div className="grid gap-4 md:grid-cols-2">
+          {formNuevo}
+          {gastos}
+        </div>
       )}
+      {cerrada && gastos}
+
+      {turnos}
     </div>
+  );
+}
+
+// ---------- Grilla de turnos cada 15 minutos ----------
+
+function TurnoFila({ a, cerrada, onAsignar, onEliminar }) {
+  const pagada = a.estado_pago === "pagado";
+  return (
+    <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-slate-50 px-3 py-2">
+      <div className="min-w-0">
+        <p className="font-medium text-slate-800">
+          {a.nombre}
+          {a.observaciones && <span className="ml-2 text-xs text-slate-500">{a.observaciones}</span>}
+        </p>
+        <p className="text-xs text-slate-500">
+          {a.tratamientos.length > 0
+            ? a.tratamientos.map((t) => t.nombre).join(", ")
+            : "Sin asignar"}
+        </p>
+      </div>
+      <div className="flex flex-wrap items-center gap-2">
+        <span
+          className={`rounded px-2 py-0.5 text-xs ${
+            pagada ? "bg-green-100 text-green-800" : "bg-amber-100 text-amber-800"
+          }`}
+        >
+          {pagada
+            ? `Pagado${a.forma_pago ? ` · ${formaLabel(a.forma_pago)}` : ""}`
+            : a.forma_pago
+              ? `Pendiente · ${formaLabel(a.forma_pago)}`
+              : "Pendiente"}
+        </span>
+        <span className="font-semibold text-slate-800">
+          {pesos(a.monto)}
+          {Number(a.recargo) > 0 && (
+            <span className="ml-1 text-xs font-normal text-slate-500">
+              (incluye {pesos(a.recargo)})
+            </span>
+          )}
+        </span>
+        {!cerrada && (
+          <>
+            <button
+              onClick={() => onAsignar(a)}
+              className="rounded px-2 py-1 text-xs font-medium text-azul hover:bg-azul/10"
+            >
+              {a.tratamientos.length > 0 ? "Cambiar" : "Asignar tratamiento"}
+            </button>
+            <button
+              onClick={() => onEliminar(a)}
+              className="rounded px-2 py-1 text-xs text-red-700 hover:bg-red-50"
+            >
+              Eliminar
+            </button>
+          </>
+        )}
+      </div>
+    </div>
+  );
+}
+
+function TurnosGrilla({ atenciones, cerrada, onAgendar, onAsignar, onEliminar }) {
+  const porSlot = {};
+  const fueraDeHorario = [];
+
+  for (const a of atenciones) {
+    const min = redondeoSlot(aMinutos(a.hora));
+    if (min < HORA_INICIO || min > HORA_FIN) fueraDeHorario.push(a);
+    else (porSlot[min] ??= []).push(a);
+  }
+
+  return (
+    <section className="space-y-3 rounded-xl bg-white p-5 shadow-sm">
+      <div className="flex items-center justify-between">
+        <h2 className="text-lg font-semibold text-slate-800">Turnos</h2>
+        <span className="text-xs text-slate-500">
+          {atenciones.length} {atenciones.length === 1 ? "turno" : "turnos"}
+        </span>
+      </div>
+
+      {/* Sin altura máxima ni scroll interno: el scroll lo maneja la página */}
+      <div className="divide-y divide-slate-100 rounded-lg border border-slate-200">
+        {slotsDelDia().map((min) => {
+          const lista = porSlot[min] ?? [];
+          return (
+            <div
+              key={min}
+              className="grid grid-cols-[4.5rem_1fr] gap-3 px-3 py-2"
+            >
+              <span className="pt-1 text-sm font-semibold text-slate-700">{etiquetaMin(min)}</span>
+              <div className="min-h-[2rem] space-y-2">
+                {lista.map((a) => (
+                  <TurnoFila
+                    key={a.id}
+                    a={a}
+                    cerrada={cerrada}
+                    onAsignar={onAsignar}
+                    onEliminar={onEliminar}
+                  />
+                ))}
+                {lista.length === 0 &&
+                  (cerrada ? (
+                    <span className="text-xs text-slate-400">Libre</span>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => onAgendar(etiquetaMin(min))}
+                      className="text-xs text-slate-400 hover:text-azul"
+                    >
+                      Libre · + agendar
+                    </button>
+                  ))}
+              </div>
+            </div>
+          );
+        })}
+      </div>
+
+      {fueraDeHorario.length > 0 && (
+        <div className="space-y-2">
+          <p className="text-sm font-medium text-slate-700">Fuera de 08:00 a 21:00</p>
+          {fueraDeHorario.map((a) => (
+            <TurnoFila
+              key={a.id}
+              a={a}
+              cerrada={cerrada}
+              onAsignar={onAsignar}
+              onEliminar={onEliminar}
+            />
+          ))}
+        </div>
+      )}
+    </section>
   );
 }

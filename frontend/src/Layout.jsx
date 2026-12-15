@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { api } from "./api";
 
 const MENU = [
   { id: "inicio", label: "Inicio", icono: "🏠" },
@@ -42,7 +43,25 @@ export default function Layout({ vista, onNavegar, onSalir, usuario, children })
   const fechaCap = fecha.charAt(0).toUpperCase() + fecha.slice(1);
   const hora = ahora.toLocaleTimeString("es-AR", { hour: "2-digit", minute: "2-digit" });
   const inicial = usuario?.nombre?.charAt(0).toUpperCase() ?? "?";
+  const [cumpleaneros, setCumpleaneros] = useState([]);
 
+  useEffect(() => {
+    api
+      .clientas("", true)
+      .then((lista) => {
+        const hoyDate = new Date();
+        const mes = hoyDate.getMonth() + 1;
+        const dia = hoyDate.getDate();
+        setCumpleaneros(
+          lista.filter((c) => {
+            if (!c.fecha_nacimiento) return false;
+            const [, m, d] = c.fecha_nacimiento.split("-").map(Number);
+            return m === mes && d === dia;
+          })
+        );
+      })
+      .catch(() => {});
+  }, []);
   const anchoSidebar = colapsado ? "lg:w-16" : "lg:w-52";
   const margenMain = colapsado ? "lg:ml-16" : "lg:ml-52";
   const inicioHeader = colapsado ? "lg:left-16" : "lg:left-52";
@@ -138,7 +157,14 @@ export default function Layout({ vista, onNavegar, onSalir, usuario, children })
         </div>
 
         <div className="flex items-center gap-2 md:gap-4">
-          <span className="hidden text-xs text-slate-300 xl:block">📅 {fechaCap}</span>
+          <div className="hidden text-right xl:block">
+            <span className="block text-xs text-slate-300">📅 {fechaCap}</span>
+            {cumpleaneros.map((c) => (
+              <span key={c.id} className="block text-xs font-semibold text-azul">
+                🎂 Cumple de: {c.nombre} {c.apellido} 🎂
+              </span>
+            ))}
+          </div>
           <span className="text-xs text-slate-300">🕒 {hora}</span>
           <div className="hidden h-6 border-l border-white/10 sm:block" />
           <div className="flex items-center gap-2">
