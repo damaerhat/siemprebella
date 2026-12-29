@@ -4,7 +4,6 @@ import { api } from "./api";
 const FORMAS = [
   { id: "efectivo", label: "Efectivo" },
   { id: "transferencia", label: "Transferencia" },
-  { id: "tarjeta", label: "Tarjeta" },
 ];
 
 const FORMAS_COBRO = [
@@ -16,7 +15,6 @@ const FORMAS_COBRO = [
 const FORMA_LABEL = {
   efectivo: "Efectivo",
   transferencia: "Transferencia",
-  tarjeta: "Tarjeta",
   combinado: "Combinado",
 };
 
@@ -232,8 +230,8 @@ function TratamientosModal({ atencion, combos, cargando, onGuardar, onCerrar }) 
   const [efectivo, setEfectivo] = useState(
     () => String(atencion.pagos?.find((p) => p.forma_pago === "efectivo")?.monto ?? "")
   );
-  const [tarjeta, setTarjeta] = useState(
-    () => String(atencion.pagos?.find((p) => p.forma_pago === "tarjeta")?.monto ?? "")
+  const [transferencia, settransferencia] = useState(
+    () => String(atencion.pagos?.find((p) => p.forma_pago === "transferencia")?.monto ?? "")
   );
 
   const subtotal = combos
@@ -244,8 +242,8 @@ function TratamientosModal({ atencion, combos, cargando, onGuardar, onCerrar }) 
   const total = subtotal + recargo;
 
   const ef = Number(efectivo || 0);
-  const tj = Number(tarjeta || 0);
-  const sumaOk = Math.abs(ef + tj - total) < 0.01;
+  const tf = Number(transferencia || 0);
+  const sumaOk = Math.abs(ef + tf - total) < 0.01;
   const combinadoInvalido = forma === "combinado" && pagado && !sumaOk;
 
   function alternar(id) {
@@ -254,9 +252,9 @@ function TratamientosModal({ atencion, combos, cargando, onGuardar, onCerrar }) 
 
   function elegirForma(f) {
     setForma(f);
-    if (f === "combinado" && !efectivo && !tarjeta) {
+    if (f === "combinado" && !efectivo && !transferencia) {
       setEfectivo(String(total));
-      setTarjeta("0");
+      settransferencia("0");
     }
   }
 
@@ -348,19 +346,19 @@ function TratamientosModal({ atencion, combos, cargando, onGuardar, onCerrar }) 
                 />
               </div>
               <div>
-                <label className="text-xs text-slate-500">Tarjeta</label>
+                <label className="text-xs text-slate-500">transferencia</label>
                 <input
                   type="number"
                   min="0"
                   step="0.01"
-                  value={tarjeta}
-                  onChange={(e) => setTarjeta(e.target.value)}
+                  value={transferencia}
+                  onChange={(e) => settransferencia(e.target.value)}
                   className={inputCls}
                 />
               </div>
             </div>
             <p className={`text-xs ${sumaOk ? "text-emerald-700" : "text-red-700"}`}>
-              Efectivo {pesos(ef)} + Tarjeta {pesos(tj)} = {pesos(ef + tj)} · Total {pesos(total)}
+              Efectivo {pesos(ef)} + transferencia {pesos(tf)} = {pesos(ef + tf)} · Total {pesos(total)}
             </p>
           </div>
         )}
@@ -405,7 +403,7 @@ function TratamientosModal({ atencion, combos, cargando, onGuardar, onCerrar }) 
                 pagado,
                 cobrar_recargo: cobrarRecargo,
                 efectivo: forma === "combinado" ? ef : null,
-                tarjeta: forma === "combinado" ? tj : null,
+                transferencia: forma === "combinado" ? tf : null,
               })
             }
             className="flex-1 rounded-lg bg-azul px-4 py-2 font-semibold text-white hover:bg-azul-oscuro disabled:opacity-50"
@@ -428,7 +426,7 @@ function TratamientosModal({ atencion, combos, cargando, onGuardar, onCerrar }) 
 // ---------- Detalle de una jornada ----------
 
 function JornadaDetalle({ id, onVolver }) {
-  const [j, setJ] = useState(null);
+  const [j, setf] = useState(null);
   const [clientas, setClientas] = useState([]);
   const [combos, setCombos] = useState([]);
   const [equipos, setEquipos] = useState([]);
@@ -444,7 +442,7 @@ function JornadaDetalle({ id, onVolver }) {
 
   async function cargar() {
     try {
-      setJ(await api.jornada(id));
+      setf(await api.jornada(id));
     } catch (e) {
       setError(e.message);
     }
