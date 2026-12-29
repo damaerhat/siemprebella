@@ -4,7 +4,21 @@ import { api } from "./api";
 const FORMAS = [
   { id: "efectivo", label: "Efectivo" },
   { id: "transferencia", label: "Transferencia" },
+  { id: "tarjeta", label: "Tarjeta" },
 ];
+
+const FORMAS_COBRO = [
+  { id: "efectivo", label: "Efectivo" },
+  { id: "transferencia", label: "Transferencia (+$1.000)" },
+  { id: "combinado", label: "Combinado" },
+];
+
+const FORMA_LABEL = {
+  efectivo: "Efectivo",
+  transferencia: "Transferencia",
+  tarjeta: "Tarjeta",
+  combinado: "Combinado",
+};
 
 const CATEGORIAS = [
   { id: "servicios", label: "Servicios" },
@@ -31,7 +45,7 @@ const pesos = (n) =>
   Number(n).toLocaleString("es-AR", { style: "currency", currency: "ARS", maximumFractionDigits: 0 });
 const hoy = () => new Date().toLocaleDateString("en-CA");
 const hora = (iso) => iso.slice(11, 16);
-const formaLabel = (id) => FORMAS.find((f) => f.id === id)?.label ?? id;
+const formaLabel = (id) => FORMA_LABEL[id] ?? id;
 const fechaLarga = (f) =>
   new Date(`${f}T12:00:00`).toLocaleDateString("es-AR", {
     weekday: "long",
@@ -214,14 +228,36 @@ function TratamientosModal({ atencion, combos, cargando, onGuardar, onCerrar }) 
   const [ids, setIds] = useState(atencion.tratamientos.map((t) => t.servicio_id));
   const [forma, setForma] = useState(atencion.forma_pago ?? "efectivo");
   const [pagado, setPagado] = useState(atencion.estado_pago === "pagado");
+  const [cobrarRecargo, setCobrarRecargo] = useState(atencion.recargo > 0);
+  const [efectivo, setEfectivo] = useState(
+    () => String(atencion.pagos?.find((p) => p.forma_pago === "efectivo")?.monto ?? "")
+  );
+  const [tarjeta, setTarjeta] = useState(
+    () => String(atencion.pagos?.find((p) => p.forma_pago === "tarjeta")?.monto ?? "")
+  );
 
   const subtotal = combos
     .filter((c) => ids.includes(c.id))
     .reduce((acc, c) => acc + Number(c.precio), 0);
-  const recargo = forma === "transferencia" ? RECARGO_TRANSFERENCIA : 0;
+  const recargo =
+    forma === "transferencia" || (forma === "combinado" && cobrarRecargo) ? RECARGO_TRANSFERENCIA : 0;
+  const total = subtotal + recargo;
+
+  const ef = Number(efectivo || 0);
+  const tj = Number(tarjeta || 0);
+  const sumaOk = Math.abs(ef + tj - total) < 0.01;
+  const combinadoInvalido = forma === "combinado" && pagado && !sumaOk;
 
   function alternar(id) {
     setIds((prev) => (prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]));
+  }
+
+  function elegirForma(f) {
+    setForma(f);
+    if (f === "combinado" && !efectivo && !tarjeta) {
+      setEfectivo(String(total));
+      setTarjeta("0");
+    }
   }
 
   const boton = (activa) =>
@@ -275,20 +311,59 @@ function TratamientosModal({ atencion, combos, cargando, onGuardar, onCerrar }) 
 
         <div className="space-y-2">
           <p className="text-sm font-medium text-slate-700">Forma de pago</p>
-          <div className="grid grid-cols-2 gap-2">
-            {FORMAS.map((f) => (
+          <div className="grid grid-cols-3 gap-2">
+            {FORMAS_COBRO.map((f) => (
               <button
                 key={f.id}
                 type="button"
-                onClick={() => setForma(f.id)}
+                onClick={() => elegirForma(f.id)}
                 className={boton(forma === f.id)}
               >
                 {f.label}
-                {f.id === "transferencia" && " (+$1.000)"}
               </button>
             ))}
           </div>
         </div>
+
+        {forma === "combinado" && (
+          <div className="space-y-3 rounded-lg border border-slate-200 p-3">
+            <label className="flex items-center gap-2 text-sm text-slate-700">
+              <input
+                type="checkbox"
+                checked={cobrarRecargo}
+                onChange={(e) => setCobrarRecargo(e.target.checked)}
+              />
+              Cobrar recargo de transferencia ($1.000)
+            </label>
+            <div className="grid grid-cols-2 gap-2">
+              <div>
+                <label className="text-xs text-slate-500">Efectivo</label>
+                <input
+                  type="number"
+                  min="0"
+                  step="0.01"
+                  value={efectivo}
+                  onChange={(e) => setEfectivo(e.target.value)}
+                  className={inputCls}
+                />
+              </div>
+              <div>
+                <label className="text-xs text-slate-500">Tarjeta</label>
+                <input
+                  type="number"
+                  min="0"
+                  step="0.01"
+                  value={tarjeta}
+                  onChange={(e) => setTarjeta(e.target.value)}
+                  className={inputCls}
+                />
+              </div>
+            </div>
+            <p className={`text-xs ${sumaOk ? "text-emerald-700" : "text-red-700"}`}>
+              Efectivo {pesos(ef)} + Tarjeta {pesos(tj)} = {pesos(ef + tj)} · Total {pesos(total)}
+            </p>
+          </div>
+        )}
 
         <div className="space-y-2">
           <p className="text-sm font-medium text-slate-700">Estado</p>
@@ -315,15 +390,24 @@ function TratamientosModal({ atencion, combos, cargando, onGuardar, onCerrar }) 
           )}
           <div className="flex justify-between border-t border-slate-200 pt-1 font-bold text-slate-800">
             <span>Total</span>
-            <span>{pesos(subtotal + recargo)}</span>
+            <span>{pesos(total)}</span>
           </div>
         </div>
 
         <div className="flex gap-2">
           <button
             type="button"
-            disabled={cargando || ids.length === 0}
-            onClick={() => onGuardar({ servicio_ids: ids, forma_pago: forma, pagado })}
+            disabled={cargando || ids.length === 0 || combinadoInvalido}
+            onClick={() =>
+              onGuardar({
+                servicio_ids: ids,
+                forma_pago: forma,
+                pagado,
+                cobrar_recargo: cobrarRecargo,
+                efectivo: forma === "combinado" ? ef : null,
+                tarjeta: forma === "combinado" ? tj : null,
+              })
+            }
             className="flex-1 rounded-lg bg-azul px-4 py-2 font-semibold text-white hover:bg-azul-oscuro disabled:opacity-50"
           >
             Guardar
@@ -778,13 +862,15 @@ function TurnoFila({ a, cerrada, onAsignar, onEliminar }) {
         </p>
       </div>
       <div className="flex flex-wrap items-center gap-2">
-        <span
+                <span
           className={`rounded px-2 py-0.5 text-xs ${
             pagada ? "bg-green-100 text-green-800" : "bg-amber-100 text-amber-800"
           }`}
         >
           {pagada
-            ? `Pagado${a.forma_pago ? ` · ${formaLabel(a.forma_pago)}` : ""}`
+            ? a.forma_pago === "combinado" && a.pagos?.length
+              ? a.pagos.map((p) => `${formaLabel(p.forma_pago)} ${pesos(p.monto)}`).join(" + ")
+              : `Pagado · ${formaLabel(a.forma_pago)}`
             : a.forma_pago
               ? `Pendiente · ${formaLabel(a.forma_pago)}`
               : "Pendiente"}

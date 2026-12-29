@@ -303,8 +303,8 @@ class AtencionJornada(Base):
     __table_args__ = (
         CheckConstraint("monto >= 0", name="ck_atencion_monto"),
         CheckConstraint("recargo >= 0", name="ck_atencion_recargo"),
-        CheckConstraint(
-            "forma_pago IS NULL OR forma_pago IN ('efectivo', 'transferencia')",
+                CheckConstraint(
+            "forma_pago IS NULL OR forma_pago IN ('efectivo', 'transferencia', 'combinado')",
             name="ck_atencion_forma",
         ),
         CheckConstraint(

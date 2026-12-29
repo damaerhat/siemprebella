@@ -28,6 +28,7 @@ from app.schemas import (
     JornadaOut,
     TratamientoAtencionOut,
     TratamientosPagoIn,
+    PagoParteOut,
 )
 from app.security import get_current_user
 
@@ -37,7 +38,7 @@ router = APIRouter(
     dependencies=[Depends(get_current_user)],
 )
 
-FORMAS = ("efectivo", "transferencia")
+FORMAS = ("efectivo", "transferencia", "tarjeta")
 CERO = Decimal("0")
 RECARGO_TRANSFERENCIA = Decimal("1000")
 
@@ -86,49 +87,41 @@ def _validar_clienta(db: Session, datos: AtencionIn) -> None:
         raise HTTPException(400, "La clienta no existe")
 
 
-def _sincronizar_pago(db: Session, a: AtencionJornada, pagado: bool) -> None:
-    """Un turno tiene como máximo un cobro. Refleja monto y forma actuales."""
-    pagos = _pagos_de(db, a.id)
-    if not pagado:
-        for p in pagos:
-            db.delete(p)
-        return
-    if pagos:
-        pagos[0].monto = a.monto
-        pagos[0].forma_pago = a.forma_pago
-    else:
+def _reemplazar_pagos(db: Session, a: AtencionJornada, partes: list[tuple[str, Decimal]]) -> None:
+    """Borra los cobros de la atención y crea uno por cada forma (efectivo, tarjeta, etc.)."""
+    for p in _pagos_de(db, a.id):
+        db.delete(p)
+    db.flush()
+    for forma, monto in partes:
         db.add(
             Pago(
                 origen="jornada",
                 atencion_jornada_id=a.id,
-                monto=a.monto,
-                forma_pago=a.forma_pago,
+                monto=monto,
+                forma_pago=forma,
             )
         )
 
 
-def _atencion_out(a: AtencionJornada, pago: Pago | None) -> AtencionOut:
-    servicios = [
-        TratamientoAtencionOut(
-            servicio_id=i.servicio_id,
-            nombre=i.servicio.nombre,
-            precio=i.precio,
-        )
-        for i in a.items
-    ]
+def _atencion_out(a: AtencionJornada, pagos: list[Pago]) -> AtencionOut:
+    pagado = sum((p.monto for p in pagos), CERO)
     return AtencionOut(
         id=a.id,
         clienta_id=a.clienta_id,
         nombre=a.nombre_cliente,
         hora=a.hora,
         observaciones=a.observaciones,
-        tratamientos=servicios,
+        tratamientos=[
+            TratamientoAtencionOut(servicio_id=i.servicio_id, nombre=i.servicio.nombre, precio=i.precio)
+            for i in a.items
+        ],
         subtotal=sum((i.precio for i in a.items), CERO),
         recargo=a.recargo,
         monto=a.monto,
         forma_pago=a.forma_pago,
-        estado_pago="pagado" if pago else "pendiente",
-        pagado=pago.monto if pago else CERO,
+        estado_pago="pagado" if pagos else "pendiente",
+        pagado=pagado,
+        pagos=[PagoParteOut(forma_pago=p.forma_pago, monto=p.monto) for p in pagos],
     )
 
 
@@ -142,7 +135,10 @@ def _detalle(db: Session, j: Jornada) -> JornadaOut:
     pagos = (
         db.scalars(select(Pago).where(Pago.atencion_jornada_id.in_(ids))).all() if ids else []
     )
-    pago_por_atencion = {p.atencion_jornada_id: p for p in pagos}
+
+    pagos_por_atencion: dict[int, list[Pago]] = {}
+    for p in pagos:
+        pagos_por_atencion.setdefault(p.atencion_jornada_id, []).append(p)
 
     por_forma = {f: CERO for f in FORMAS}
     for p in pagos:
@@ -156,7 +152,7 @@ def _detalle(db: Session, j: Jornada) -> JornadaOut:
     total_gastos = sum((g.monto for g in gastos), CERO)
     pendiente = sum(
         (
-            a.monto - (pago_por_atencion[a.id].monto if a.id in pago_por_atencion else CERO)
+            a.monto - sum((p.monto for p in pagos_por_atencion.get(a.id, [])), CERO)
             for a in atenciones
         ),
         CERO,
@@ -171,7 +167,7 @@ def _detalle(db: Session, j: Jornada) -> JornadaOut:
         equipo_id=j.equipo_id,
         equipo_nombre=j.equipo.nombre if j.equipo else None,
         notas=j.notas,
-        atenciones=[_atencion_out(a, pago_por_atencion.get(a.id)) for a in atenciones],
+        atenciones=[_atencion_out(a, pagos_por_atencion.get(a.id, [])) for a in atenciones],
         gastos=[GastoOut.model_validate(g) for g in gastos],
         total_atenciones=len(atenciones),
         total_recaudado=total_recaudado,
@@ -267,7 +263,7 @@ def crear_atencion(id: int, datos: AtencionIn, db: Session = Depends(get_db)):
 
 @router.put("/atenciones/{id}/tratamientos", response_model=JornadaOut)
 def asignar_tratamientos(id: int, datos: TratamientosPagoIn, db: Session = Depends(get_db)):
-    """Asigna uno o más servicios de depilación, la forma de pago y el estado."""
+    """Asigna servicios, forma de pago y estado. Combinado reparte el total entre efectivo y tarjeta."""
     a = _cargar_atencion(db, id)
     j = a.jornada
     _exigir_abierta(j)
@@ -285,7 +281,26 @@ def asignar_tratamientos(id: int, datos: TratamientosPagoIn, db: Session = Depen
         raise HTTPException(400, "Hay servicios inactivos")
 
     subtotal = sum((s.precio for s in servicios), CERO)
-    recargo = RECARGO_TRANSFERENCIA if datos.forma_pago == "transferencia" else CERO
+    if datos.forma_pago == "transferencia":
+        recargo = RECARGO_TRANSFERENCIA
+    elif datos.forma_pago == "combinado" and datos.cobrar_recargo:
+        recargo = RECARGO_TRANSFERENCIA
+    else:
+        recargo = CERO
+    total = subtotal + recargo
+
+    partes: list[tuple[str, Decimal]] = []
+    if datos.pagado:
+        if datos.forma_pago == "combinado":
+            ef = datos.efectivo or CERO
+            tj = datos.tarjeta or CERO
+            if ef + tj != total:
+                raise HTTPException(
+                    400, f"Efectivo + tarjeta tiene que sumar el total (${total:.2f})"
+                )
+            partes = [("efectivo", ef), ("tarjeta", tj)]
+        else:
+            partes = [(datos.forma_pago, total)]
 
     a.items.clear()
     db.flush()
@@ -294,8 +309,8 @@ def asignar_tratamientos(id: int, datos: TratamientosPagoIn, db: Session = Depen
 
     a.forma_pago = datos.forma_pago
     a.recargo = recargo
-    a.monto = subtotal + recargo
-    _sincronizar_pago(db, a, datos.pagado)
+    a.monto = total
+    _reemplazar_pagos(db, a, [(f, m) for f, m in partes if m > 0])
     db.commit()
     return _detalle(db, j)
 

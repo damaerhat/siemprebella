@@ -250,7 +250,7 @@ class CajaDiaOut(BaseModel):
 
 # ---------- Jornadas de depilación definitiva ----------
 
-FormaPagoJornada = Literal["efectivo", "transferencia"]
+FormaPagoJornada = Literal["efectivo", "transferencia", "combinado"]
 CategoriaGastoJornada = Literal["alquiler_equipo", "insumos", "servicios"]
 
 
@@ -271,12 +271,20 @@ class TratamientosPagoIn(BaseModel):
     servicio_ids: list[int] = Field(default_factory=list)
     forma_pago: FormaPagoJornada = "efectivo"
     pagado: bool = False
+    cobrar_recargo: bool = False  # solo aplica a combinado
+    efectivo: Decimal | None = Field(default=None, ge=0)  # solo combinado
+    tarjeta: Decimal | None = Field(default=None, ge=0)  # solo combinado
 
 
 class TratamientoAtencionOut(BaseModel):
     servicio_id: int
     nombre: str
     precio: Decimal
+
+
+class PagoParteOut(BaseModel):
+    forma_pago: str
+    monto: Decimal
 
 
 class AtencionOut(BaseModel):
@@ -292,6 +300,7 @@ class AtencionOut(BaseModel):
     forma_pago: str | None
     estado_pago: str  # "pagado" o "pendiente"
     pagado: Decimal
+    pagos: list[PagoParteOut] = Field(default_factory=list)
 
 
 class GastoJornadaIn(BaseModel):
