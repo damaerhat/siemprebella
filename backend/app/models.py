@@ -236,7 +236,7 @@ class Pago(Base):
     __table_args__ = (
         CheckConstraint("origen IN ('turno', 'manual', 'jornada')", name="ck_pago_origen"),
         CheckConstraint(
-            "forma_pago IN ('efectivo', 'transferencia', 'tarjeta')", name="ck_pago_forma"
+            "forma_pago IN ('efectivo', 'transferencia')", name="ck_pago_forma"
         ),
         CheckConstraint("monto > 0", name="ck_pago_monto"),
     )

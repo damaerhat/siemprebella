@@ -186,7 +186,7 @@ class TurnoOut(BaseModel):
 
 # ---------- Caja ----------
 
-FormaPago = Literal["efectivo", "transferencia", "tarjeta"]
+FormaPago = Literal["efectivo", "transferencia"]
 CategoriaGasto = Literal["alquiler_equipo", "insumos", "servicios", "otros"]
 
 
@@ -273,7 +273,7 @@ class TratamientosPagoIn(BaseModel):
     pagado: bool = False
     cobrar_recargo: bool = False  # solo aplica a combinado
     efectivo: Decimal | None = Field(default=None, ge=0)  # solo combinado
-    tarjeta: Decimal | None = Field(default=None, ge=0)  # solo combinado
+    transferencia: Decimal | None = Field(default=None, ge=0)  # solo combinado
 
 
 class TratamientoAtencionOut(BaseModel):

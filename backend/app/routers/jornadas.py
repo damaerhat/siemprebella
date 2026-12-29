@@ -38,7 +38,7 @@ router = APIRouter(
     dependencies=[Depends(get_current_user)],
 )
 
-FORMAS = ("efectivo", "transferencia", "tarjeta")
+FORMAS = ("efectivo", "transferencia")
 CERO = Decimal("0")
 RECARGO_TRANSFERENCIA = Decimal("1000")
 
@@ -88,7 +88,7 @@ def _validar_clienta(db: Session, datos: AtencionIn) -> None:
 
 
 def _reemplazar_pagos(db: Session, a: AtencionJornada, partes: list[tuple[str, Decimal]]) -> None:
-    """Borra los cobros de la atención y crea uno por cada forma (efectivo, tarjeta, etc.)."""
+    """Borra los cobros de la atención y crea uno por cada forma (efectivo, etc.)."""
     for p in _pagos_de(db, a.id):
         db.delete(p)
     db.flush()
@@ -263,7 +263,7 @@ def crear_atencion(id: int, datos: AtencionIn, db: Session = Depends(get_db)):
 
 @router.put("/atenciones/{id}/tratamientos", response_model=JornadaOut)
 def asignar_tratamientos(id: int, datos: TratamientosPagoIn, db: Session = Depends(get_db)):
-    """Asigna servicios, forma de pago y estado. Combinado reparte el total entre efectivo y tarjeta."""
+    """Asigna servicios, forma de pago y estado. Combinado reparte el total entre efectivo y transferencia."""
     a = _cargar_atencion(db, id)
     j = a.jornada
     _exigir_abierta(j)
@@ -293,12 +293,12 @@ def asignar_tratamientos(id: int, datos: TratamientosPagoIn, db: Session = Depen
     if datos.pagado:
         if datos.forma_pago == "combinado":
             ef = datos.efectivo or CERO
-            tj = datos.tarjeta or CERO
-            if ef + tj != total:
+            tf = datos.transferencia or CERO
+            if ef + tf != total:
                 raise HTTPException(
-                    400, f"Efectivo + tarjeta tiene que sumar el total (${total:.2f})"
+                    400, f"Efectivo + transferencia tiene que sumar el total (${total:.2f})"
                 )
-            partes = [("efectivo", ef), ("tarjeta", tj)]
+            partes = [("efectivo", ef), ("transferencia", )]
         else:
             partes = [(datos.forma_pago, total)]
 
